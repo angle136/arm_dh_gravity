@@ -66,13 +66,13 @@ typedef enum
 
 #define ARM_J5_GRAVITY_OUTPUT_ENABLE       1U
 #define ARM_J5_GRAVITY_COM                 0.38f
-#define ARM_J5_GRAVITY_TEST_SCALE          1.35f
+#define ARM_J5_GRAVITY_TEST_SCALE          1.84f
 #define ARM_J5_GRAVITY_AXIS_DIR            (-1.0f)
 #define ARM_J5_GRAVITY_OUTPUT_SIGN         1.0f
 
 #define ARM_J4_GRAVITY_OUTPUT_ENABLE       1U
 #define ARM_J4_GRAVITY_COUPLE_SCALE        1.1f
-#define ARM_J4_GRAVITY_TEST_SCALE          1.18f
+#define ARM_J4_GRAVITY_TEST_SCALE          1.63f
 #define ARM_J4_GRAVITY_OUTPUT_SIGN         (-1.0f)
 
 #define ARM_J2_GRAVITY_OUTPUT_ENABLE       1U
@@ -85,7 +85,7 @@ typedef enum
 #define ARM_J2_DISTAL_BASE_ARM_M           0.20f
 #define ARM_J2_DISTAL_J3_ARM_M             0.12f
 #define ARM_J2_DISTAL_WRIST_ARM_M          0.08f
-#define ARM_J2_GRAVITY_TEST_SCALE          1.05f
+#define ARM_J2_GRAVITY_TEST_SCALE          1.10f
 #define ARM_J2_GRAVITY_OUTPUT_SIGN         1.0f
 
 #define ARM_J3_GRAVITY_OUTPUT_ENABLE       1U
@@ -93,13 +93,13 @@ typedef enum
 #define ARM_J3_DISTAL_MASS                 4.5f
 #define ARM_J3_LINK_ARM_M                  0.12f
 #define ARM_J3_WRIST_ARM_M                 0.08f
-#define ARM_J3_GRAVITY_TEST_SCALE          1.17f
+#define ARM_J3_GRAVITY_TEST_SCALE          1.36f
 #define ARM_J3_GRAVITY_OUTPUT_SIGN         1.0f
 
 /* J1/J6/J7 不参与重力补偿；基础使能用于解除失能状态下的电磁阻尼。 */
 #define ARM_J1_ZERO_TORQUE_ENABLE          1U
 #define ARM_J6_ZERO_TORQUE_ENABLE          1U
-#define ARM_J7_ZERO_TORQUE_ENABLE          0U
+#define ARM_J7_ZERO_TORQUE_ENABLE          1U
 
 /* 七个关节均须有在线且有效的反馈，才允许通过重力补偿的反馈保护。 */
 #define ARM_GRAVITY_IGNORE_J7_FEEDBACK_ENABLE 0U
@@ -173,32 +173,32 @@ typedef enum
  * 使用范围：仅用于 APP 层将电机原始反馈换算为机械臂关节坐标，不写入电机内部零点。
  */
 #define ARM_J1_ZERO_VALID                  1U
-#define ARM_J1_ZERO_RAW_RAD                (-1.788f)
+#define ARM_J1_ZERO_RAW_RAD                (-1.836f)
 #define ARM_J1_JOINT_DIR                   1.0f
 
 #define ARM_J2_ZERO_VALID                  1U
-#define ARM_J2_ZERO_RAW_RAD                (-1.048f)
+#define ARM_J2_ZERO_RAW_RAD                (-1.067f)
 #define ARM_J2_JOINT_DIR                   (-1.0f)
 
 #define ARM_J3_ZERO_VALID                  1U
-#define ARM_J3_ZERO_RAW_RAD                3.158f
+#define ARM_J3_ZERO_RAW_RAD                2.996f
 #define ARM_J3_JOINT_DIR                   1.0f
 
 #define ARM_J4_ZERO_VALID                  1U
-#define ARM_J4_ZERO_ECD                    5906U
-#define ARM_J4_ZERO_RAW_RAD                4.52984527f
+#define ARM_J4_ZERO_ECD                    5648U
+#define ARM_J4_ZERO_RAW_RAD                4.332016f
 #define ARM_J4_JOINT_DIR                   1.0f
 
 #define ARM_J5_ZERO_VALID                  1U
-#define ARM_J5_ZERO_RAW_RAD                (-2.046f)
+#define ARM_J5_ZERO_RAW_RAD                (-2.094f)
 #define ARM_J5_JOINT_DIR                   (-1.0f)
 
 #define ARM_J6_ZERO_VALID                  1U
-#define ARM_J6_ZERO_RAW_RAD                (-1.533f)
+#define ARM_J6_ZERO_RAW_RAD                (-1.634f)
 #define ARM_J6_JOINT_DIR                   1.0f
 
 #define ARM_J7_ZERO_VALID                  1U
-#define ARM_J7_ZERO_RAW_RAD                0.066f
+#define ARM_J7_ZERO_RAW_RAD                1.684f
 #define ARM_J7_JOINT_DIR                   1.0f
 
 /* APP 注册到电机模块的机械关节软件限位，单位 rad。 */

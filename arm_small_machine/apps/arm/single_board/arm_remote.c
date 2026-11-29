@@ -47,17 +47,17 @@ void arm_remote_update(void)
     g_arm_remote_debug.ch7_raw = ch7_raw;
 
 #if (ARM_GRAVITY_REMOTE_GUARD_ENABLE != 0)
-    if (online == 0U || ch7_raw == ARM_REMOTE_GRAVITY_DISABLE_RAW)
+    if (online == 0U || ch7_raw <= ARM_REMOTE_GRAVITY_DISABLE_MAX_RAW)
     {
         g_arm_remote_debug.gravity_enable = 0U;
     }
-    else if (ch7_raw == ARM_REMOTE_GRAVITY_ENABLE_RAW)
+    else if (ch7_raw >= ARM_REMOTE_GRAVITY_ENABLE_MIN_RAW)
     {
         g_arm_remote_debug.gravity_enable = 1U;
     }
     else
     {
-        /* 未定义位置、线路干扰或异常值全部按关闭处理。 */
+        /* 开关中间区或异常值继续按关闭处理；端点容差避免通道微抖触发全臂停启。 */
         g_arm_remote_debug.gravity_enable = 0U;
     }
 #else

@@ -1,6 +1,14 @@
 #ifndef _ARM_ROBOT_CONTROL_H_
 #define _ARM_ROBOT_CONTROL_H_
 
+#include "arm_def.h"
+
+/**
+ * @brief 最近一次交给 UART 的 8 个位置值，供 Ozone 监看。
+ * @note [0..6] 对应 J1..J7 的发送角度，[7] 对应夹爪位置目标；单位 rad。
+ */
+extern volatile float g_arm_link_tx_q[ARM_BOARD_LINK_FIELD_COUNT];
+
 /**
  * @brief 初始化机械臂 APP 控制入口。
  *

@@ -6,6 +6,7 @@
 #include "arm_remote.h"
 #include "board_link.h"
 #include "bsp_def.h"
+#include "bsp_dwt.h"
 #include "tx_api.h"
 
 #if (ARM_JLINK_RTT_ENABLE != 0)
@@ -34,21 +35,17 @@ APPS_STACK_SECTION static uint8_t g_arm_link_stack[1024];
 BUFFER_SECTION static uint8_t     g_arm_link_payload[BOARD_LINK_PAYLOAD_MAX];
 BUFFER_SECTION static uint8_t     g_arm_link_tx_payload[BOARD_LINK_PAYLOAD_MAX];
 BUFFER_SECTION static uint8_t     g_arm_link_stop_payload[BOARD_LINK_PAYLOAD_MAX];
+volatile float                    g_arm_link_tx_q[ARM_BOARD_LINK_FIELD_COUNT];
 static volatile uint8_t           g_arm_link_tx_enabled;
 static volatile uint8_t           g_arm_link_stop_pending;
 
 #if (ARM_JLINK_RTT_ENABLE != 0)
 #define ARM_JLINK_RTT_FRAME_SIZE (4U + ARM_BOARD_LINK_PAYLOAD_LEN)
 BUFFER_SECTION static uint8_t g_arm_jlink_rtt_buffer[ARM_JLINK_RTT_BUFFER_SIZE];
-static uint8_t                 g_arm_jlink_rtt_frame[ARM_JLINK_RTT_FRAME_SIZE];
-static uint8_t                 g_arm_jlink_rtt_sequence;
-static uint8_t                 g_arm_jlink_rtt_ready;
+static uint8_t                g_arm_jlink_rtt_frame[ARM_JLINK_RTT_FRAME_SIZE];
+static uint8_t                g_arm_jlink_rtt_sequence;
+static uint8_t                g_arm_jlink_rtt_ready;
 #endif
-
-/* 接收端坐标偏置，仅作用于发送值，不改变本机零点、限位或重力补偿。 */
-static const float g_arm_link_angle_offset_rad[ARM_MOTOR_COUNT] = {
-    0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.04309896f, 0.0f,
-};
 
 static const float g_arm_link_min_rad[ARM_MOTOR_COUNT] = {
     ARM_BOARD_LINK_J1_MIN_RAD, ARM_BOARD_LINK_J2_MIN_RAD, ARM_BOARD_LINK_J3_MIN_RAD, ARM_BOARD_LINK_J4_MIN_RAD,
@@ -59,6 +56,19 @@ static const float g_arm_link_max_rad[ARM_MOTOR_COUNT] = {
     ARM_BOARD_LINK_J1_MAX_RAD, ARM_BOARD_LINK_J2_MAX_RAD, ARM_BOARD_LINK_J3_MAX_RAD, ARM_BOARD_LINK_J4_MAX_RAD,
     ARM_BOARD_LINK_J5_MAX_RAD, ARM_BOARD_LINK_J6_MAX_RAD, ARM_BOARD_LINK_J7_MAX_RAD,
 };
+
+/* 只在序列化 board_link 字段时应用，不回写本地反馈或重力补偿状态。 */
+static const int8_t g_arm_link_tx_dir[ARM_MOTOR_COUNT] = {ARM_J1_TX_DIR, ARM_J2_TX_DIR, ARM_J3_TX_DIR, ARM_J4_TX_DIR,
+                                                          ARM_J5_TX_DIR, ARM_J6_TX_DIR, ARM_J7_TX_DIR};
+
+/* 仅在序列化 board_link 字段时叠加，不回写本地反馈或重力补偿状态。 */
+static const float g_arm_link_tx_offset_rad[ARM_MOTOR_COUNT] = {ARM_J1_TX_OFFSET_RAD, ARM_J2_TX_OFFSET_RAD, ARM_J3_TX_OFFSET_RAD,
+                                                                ARM_J4_TX_OFFSET_RAD, ARM_J5_TX_OFFSET_RAD, ARM_J6_TX_OFFSET_RAD,
+                                                                ARM_J7_TX_OFFSET_RAD};
+
+/* 夹爪位置目标在遥控中位、链路停止或遥控离线时保持不变。 */
+static volatile float g_arm_gripper_target_rad = ARM_GRIPPER_POSITION_INITIAL_RAD;
+static uint64_t       g_arm_gripper_last_update_us;
 
 /**
  * @brief 将板间位置值限制在接收端允许范围内。
@@ -76,28 +86,40 @@ static float arm_link_clamp(float value, float min_value, float max_value)
 }
 
 /**
- * @brief 将遥控 CH1 原始值转换为夹爪速度命令。
- * @return float 左拨为闭合速度，右拨为释放速度，中位、死区或遥控离线为 0。
- * @note 只读取 arm_remote 快照，不直接访问 REMOTE 模块。
+ * @brief 按遥控 CH1 方向以限速推进夹爪位置目标。
+ * @param motion_allowed 输入，非 0 时允许目标移动；否则只刷新计时基准并保持目标。
+ * @retval 无。
+ * @note 仅由 arm_link_publish_feedback() 在 payload mutex 内调用；每个控制周期最多更新一次。
  */
-static float arm_link_gripper_command(void)
+static void arm_link_update_gripper_target(uint8_t motion_allowed)
 {
-    const int16_t gripper_raw = arm_remote_channel_get(ARM_REMOTE_GRIPPER_CHANNEL_INDEX);
-    float         tool_value  = ARM_GRIPPER_STOP_COMMAND;
-
-    if (arm_remote_is_online() != 0U)
+    const uint64_t now_us = BSP_DWT_GetTimeline_us();
+    if (g_arm_gripper_last_update_us == 0U)
     {
-        if (gripper_raw < (ARM_REMOTE_GRIPPER_CENTER_RAW - ARM_REMOTE_GRIPPER_DEADBAND_RAW))
-        {
-            tool_value = ARM_GRIPPER_CLOSE_COMMAND;
-        }
-        else if (gripper_raw > (ARM_REMOTE_GRIPPER_CENTER_RAW + ARM_REMOTE_GRIPPER_DEADBAND_RAW))
-        {
-            tool_value = ARM_GRIPPER_RELEASE_COMMAND;
-        }
+        g_arm_gripper_last_update_us = now_us;
+        return;
     }
 
-    return tool_value;
+    uint64_t elapsed_us          = now_us - g_arm_gripper_last_update_us;
+    g_arm_gripper_last_update_us = now_us;
+    if (elapsed_us > 50000U) elapsed_us = 50000U;
+
+    if (motion_allowed == 0U || arm_remote_is_online() == 0U) return;
+
+    const int16_t gripper_raw = arm_remote_channel_get(ARM_REMOTE_GRIPPER_CHANNEL_INDEX);
+    float         direction   = 0.0f;
+    if (gripper_raw < (ARM_REMOTE_GRIPPER_CENTER_RAW - ARM_REMOTE_GRIPPER_DEADBAND_RAW))
+    {
+        direction = 1.0f;
+    }
+    else if (gripper_raw > (ARM_REMOTE_GRIPPER_CENTER_RAW + ARM_REMOTE_GRIPPER_DEADBAND_RAW))
+    {
+        direction = -1.0f;
+    }
+
+    const float delta_time_s = (float)elapsed_us * 1.0e-6f;
+    float       target       = g_arm_gripper_target_rad + direction * ARM_GRIPPER_POSITION_SPEED_RAD_S * delta_time_s;
+    g_arm_gripper_target_rad = arm_link_clamp(target, ARM_GRIPPER_POSITION_MIN_RAD, ARM_GRIPPER_POSITION_MAX_RAD);
 }
 
 /**
@@ -121,7 +143,7 @@ static uint32_t arm_link_control_status(void)
 }
 
 /**
- * @brief 构造一帧活动状态下的 J1~J7 位置、夹爪速度及控制状态 payload。
+ * @brief 构造一帧活动状态下的 J1~J7 位置、夹爪位置及控制状态 payload。
  * @param payload 输出，容量至少为 ARM_BOARD_LINK_PAYLOAD_LEN 的字节缓冲区。
  * @retval 无。
  * @note 调用者持有 g_arm_link_payload_mutex；角度来源和发送坐标映射保持固定协议约定。
@@ -132,19 +154,15 @@ static void arm_link_build_active_payload(uint8_t payload[BOARD_LINK_PAYLOAD_MAX
 
     for (uint32_t i = 0U; i < ARM_MOTOR_COUNT; ++i)
     {
-        float value = feedback->joint[i].joint_angle_rad + g_arm_link_angle_offset_rad[i];
-
-        if (i == ARM_JOINT_J2)
-        {
-            value = -value;
-        }
-
-        value = arm_link_clamp(value, g_arm_link_min_rad[i], g_arm_link_max_rad[i]);
+        float value = (float)g_arm_link_tx_dir[i] * feedback->joint[i].joint_angle_rad + g_arm_link_tx_offset_rad[i];
+        value       = arm_link_clamp(value, g_arm_link_min_rad[i], g_arm_link_max_rad[i]);
+        /* Canonicalize signed zero so a zero joint angle is serialized as IEEE +0.0f. */
+        if (value == 0.0f) value = 0.0f;
         memcpy(&payload[i * sizeof(float)], &value, sizeof(value));
     }
 
-    const float tool_value = arm_link_gripper_command();
-    memcpy(&payload[ARM_BOARD_LINK_GRIPPER_FIELD_INDEX * sizeof(float)], &tool_value, sizeof(tool_value));
+    const float gripper_target_rad = g_arm_gripper_target_rad;
+    memcpy(&payload[ARM_BOARD_LINK_GRIPPER_FIELD_INDEX * sizeof(float)], &gripper_target_rad, sizeof(gripper_target_rad));
 
     const uint32_t control_status = arm_link_control_status();
     memcpy(&payload[ARM_BOARD_LINK_STATUS_OFFSET], &control_status, sizeof(control_status));
@@ -171,18 +189,16 @@ static void arm_link_write_jlink_frame(const uint8_t payload[ARM_BOARD_LINK_PAYL
 #endif
 
 /**
- * @brief 在持锁状态下从最后活动帧构造一次夹爪零速停止帧。
+ * @brief 在持锁状态下从最后活动帧构造一次夹爪位置保持帧。
  * @param 无。
  * @retval 无。
- * @note 仅在活动到停止的边沿置位待发送标志；J1~J7 保留最后位置。
+ * @note 仅在活动到停止的边沿置位待发送标志；J1~J7 和夹爪均保留最后位置目标。
  */
 static void arm_link_deactivate_locked(void)
 {
     if (g_arm_link_tx_enabled != 0U)
     {
         memcpy(g_arm_link_stop_payload, g_arm_link_payload, ARM_BOARD_LINK_PAYLOAD_LEN);
-        const float tool_stop = ARM_GRIPPER_STOP_COMMAND;
-        memcpy(&g_arm_link_stop_payload[ARM_BOARD_LINK_GRIPPER_FIELD_INDEX * sizeof(float)], &tool_stop, sizeof(tool_stop));
         g_arm_link_stop_pending = 1U;
     }
     g_arm_link_tx_enabled = 0U;
@@ -192,7 +208,7 @@ static void arm_link_deactivate_locked(void)
  * @brief 发布控制周期对应的板间 payload 或切换到停止状态。
  * @param 无。
  * @retval 无。
- * @note 重力输出未激活时只排队一次夹爪零速帧，之后保持常规发送关闭。
+ * @note 重力输出未激活时只排队一次夹爪位置保持帧，之后保持常规发送关闭。
  */
 static void arm_link_publish_feedback(void)
 {
@@ -200,6 +216,7 @@ static void arm_link_publish_feedback(void)
     {
         if (tx_mutex_get(&g_arm_link_payload_mutex, TX_WAIT_FOREVER) == TX_SUCCESS)
         {
+            arm_link_update_gripper_target(0U);
             arm_link_deactivate_locked();
             tx_mutex_put(&g_arm_link_payload_mutex);
         }
@@ -216,6 +233,7 @@ static void arm_link_publish_feedback(void)
         return;
     }
 
+    arm_link_update_gripper_target(1U);
     arm_link_build_active_payload(g_arm_link_payload);
     g_arm_link_tx_enabled = 1U;
     tx_mutex_put(&g_arm_link_payload_mutex);
@@ -290,6 +308,14 @@ static void arm_link_tx_task(ULONG thread_input)
 
         if (send_ready != 0U && (stop_frame != 0U || g_arm_link_tx_enabled != 0U))
         {
+            /* Expose the exact 8 float values in the selected UART payload for Ozone. */
+            for (uint32_t i = 0U; i < ARM_BOARD_LINK_FIELD_COUNT; ++i)
+            {
+                float value;
+                memcpy(&value, &g_arm_link_tx_payload[i * sizeof(float)], sizeof(value));
+                g_arm_link_tx_q[i] = value;
+            }
+
             /* UART 等待发生在锁外，控制线程仍可继续刷新安全状态和快照。 */
             const uint8_t tx_success = board_link_tx(g_arm_link_tx_payload, (uint8_t)ARM_BOARD_LINK_PAYLOAD_LEN);
             if (stop_frame != 0U && tx_success == 0U) arm_link_retry_stop_frame();
@@ -366,11 +392,10 @@ void robot_control_init(void)
     arm_gravity_init();
 
 #if (ARM_JLINK_RTT_ENABLE != 0)
-    const int rtt_result = SEGGER_RTT_ConfigUpBuffer(ARM_JLINK_RTT_CHANNEL, "ArmLink", g_arm_jlink_rtt_buffer, sizeof(g_arm_jlink_rtt_buffer),
-                                                     SEGGER_RTT_MODE_NO_BLOCK_SKIP);
+    const int rtt_result  = SEGGER_RTT_ConfigUpBuffer(ARM_JLINK_RTT_CHANNEL, "ArmLink", g_arm_jlink_rtt_buffer, sizeof(g_arm_jlink_rtt_buffer),
+                                                      SEGGER_RTT_MODE_NO_BLOCK_SKIP);
     g_arm_jlink_rtt_ready = (rtt_result == 0) ? 1U : 0U;
-    if (rtt_result != 0)
-        LOG_E("J-Link RTT arm frame channel init failed: channel=%u result=%d", (unsigned)ARM_JLINK_RTT_CHANNEL, rtt_result);
+    if (rtt_result != 0) LOG_E("J-Link RTT arm frame channel init failed: channel=%u result=%d", (unsigned)ARM_JLINK_RTT_CHANNEL, rtt_result);
 #endif
 
     UINT payload_mutex_status = tx_mutex_create(&g_arm_link_payload_mutex, "arm_link_payload", TX_INHERIT);

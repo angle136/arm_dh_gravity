@@ -23,7 +23,7 @@ typedef enum
     ARM_JOINT_J7,
 } Arm_Joint_Index_t;
 
-/* board_link 前 32 字节固定为 J1~J7 位置和第 8 个夹爪速度，共 8 个 float。 */
+/* board_link 前 32 字节固定为 J1~J7 位置和第 8 个夹爪目标位置，共 8 个 float。 */
 #define ARM_BOARD_LINK_GRIPPER_FIELD_INDEX ARM_MOTOR_COUNT
 #define ARM_BOARD_LINK_FIELD_COUNT         (ARM_MOTOR_COUNT + 1U)
 #define ARM_BOARD_LINK_STATUS_OFFSET       (ARM_BOARD_LINK_FIELD_COUNT * sizeof(float))
@@ -33,10 +33,32 @@ typedef enum
 #define ARM_BOARD_LINK_STATUS_HOLD_CURRENT (1UL << 0)
 #define ARM_BOARD_LINK_STATUS_FULL_FOLLOW  (1UL << 1)
 
-/* board_link 第 8 个 float：夹爪闭合、停止、释放三状态命令。 */
-#define ARM_GRIPPER_CLOSE_COMMAND          5.0f
-#define ARM_GRIPPER_STOP_COMMAND           0.0f
-#define ARM_GRIPPER_RELEASE_COMMAND        -5.0f
+/* board_link 第 8 个 float：夹爪位置目标和遥控位置控制参数，单位 rad / s。 */
+#define ARM_GRIPPER_POSITION_MIN_RAD       (-2.40f)
+#define ARM_GRIPPER_POSITION_MAX_RAD       (-0.99f)
+#define ARM_GRIPPER_POSITION_INITIAL_RAD   ARM_GRIPPER_POSITION_MIN_RAD
+#define ARM_GRIPPER_TRAVEL_TIME_S          2.0f
+#define ARM_GRIPPER_SPEED_SCALE            1.5f
+#define ARM_GRIPPER_POSITION_SPEED_RAD_S                                                                                                             \
+    (((ARM_GRIPPER_POSITION_MAX_RAD - ARM_GRIPPER_POSITION_MIN_RAD) / ARM_GRIPPER_TRAVEL_TIME_S) * ARM_GRIPPER_SPEED_SCALE)
+
+/* 仅翻转发送给接收端的 J1~J7 角度；不影响本机角度、重力模型或电机输出。取值只能为 +1 或 -1。 */
+#define ARM_J1_TX_DIR                       1
+#define ARM_J2_TX_DIR                       -1
+#define ARM_J3_TX_DIR                       -1
+#define ARM_J4_TX_DIR                       1
+#define ARM_J5_TX_DIR                       1
+#define ARM_J6_TX_DIR                       1
+#define ARM_J7_TX_DIR                       1
+
+/* 仅叠加到发送角度的接收端坐标偏置，单位 rad。 */
+#define ARM_J1_TX_OFFSET_RAD                0.0f
+#define ARM_J2_TX_OFFSET_RAD                0.0f
+#define ARM_J3_TX_OFFSET_RAD                0.0f
+#define ARM_J4_TX_OFFSET_RAD                0.0f
+#define ARM_J5_TX_OFFSET_RAD                0.0f
+#define ARM_J6_TX_OFFSET_RAD                0.04309896f
+#define ARM_J7_TX_OFFSET_RAD                0.0f
 
 /* board_link 接收端允许的 J1~J7 指令范围，单位 rad。 */
 #define ARM_BOARD_LINK_J1_MIN_RAD          (-6.28318530718f)
@@ -93,7 +115,7 @@ typedef enum
 #define ARM_J3_DISTAL_MASS                 4.5f
 #define ARM_J3_LINK_ARM_M                  0.12f
 #define ARM_J3_WRIST_ARM_M                 0.08f
-#define ARM_J3_GRAVITY_TEST_SCALE          1.36f
+#define ARM_J3_GRAVITY_TEST_SCALE          1.40f
 #define ARM_J3_GRAVITY_OUTPUT_SIGN         1.0f
 
 /* J1/J6/J7 不参与重力补偿；基础使能用于解除失能状态下的电磁阻尼。 */

@@ -34,7 +34,7 @@ typedef enum
 #define ARM_BOARD_LINK_STATUS_FULL_FOLLOW  (1UL << 1)
 
 /* board_link 第 8 个 float：夹爪位置目标和遥控位置控制参数，单位 rad / s。 */
-#define ARM_GRIPPER_POSITION_MIN_RAD       (-2.40f)
+#define ARM_GRIPPER_POSITION_MIN_RAD       (-2.23f)
 #define ARM_GRIPPER_POSITION_MAX_RAD       (-0.99f)
 #define ARM_GRIPPER_POSITION_INITIAL_RAD   ARM_GRIPPER_POSITION_MIN_RAD
 #define ARM_GRIPPER_TRAVEL_TIME_S          2.0f
@@ -195,7 +195,7 @@ typedef enum
  * 使用范围：仅用于 APP 层将电机原始反馈换算为机械臂关节坐标，不写入电机内部零点。
  */
 #define ARM_J1_ZERO_VALID                  1U
-#define ARM_J1_ZERO_RAW_RAD                (-1.836f)
+#define ARM_J1_ZERO_RAW_RAD                1.350f
 #define ARM_J1_JOINT_DIR                   1.0f
 
 #define ARM_J2_ZERO_VALID                  1U

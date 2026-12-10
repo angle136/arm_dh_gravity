@@ -300,13 +300,23 @@ static void arm_link_tx_task(ULONG thread_input)
         uint8_t     send_ready  = arm_link_take_tx_payload(&stop_frame);
 
 #if (ARM_JLINK_RTT_ENABLE != 0)
-        /* RTT 调试流独立于重力补偿安全门，单独接 J-Link 也能观察当前关节。 */
-        uint8_t rtt_payload[ARM_BOARD_LINK_PAYLOAD_LEN];
-        arm_link_build_active_payload(rtt_payload);
-        arm_link_write_jlink_frame(rtt_payload);
+        /* UART 有帧时 RTT 复用完全相同的快照；UART 空闲时 RTT 仍监视实时位置。 */
+        const uint8_t uart_send_ready = (send_ready != 0U && (stop_frame != 0U || g_arm_link_tx_enabled != 0U));
+        if (uart_send_ready != 0U)
+        {
+            arm_link_write_jlink_frame(g_arm_link_tx_payload);
+        }
+        else
+        {
+            uint8_t rtt_payload[ARM_BOARD_LINK_PAYLOAD_LEN];
+            arm_link_build_active_payload(rtt_payload);
+            arm_link_write_jlink_frame(rtt_payload);
+        }
+#else
+        const uint8_t uart_send_ready = (send_ready != 0U && (stop_frame != 0U || g_arm_link_tx_enabled != 0U));
 #endif
 
-        if (send_ready != 0U && (stop_frame != 0U || g_arm_link_tx_enabled != 0U))
+        if (uart_send_ready != 0U)
         {
             /* Expose the exact 8 float values in the selected UART payload for Ozone. */
             for (uint32_t i = 0U; i < ARM_BOARD_LINK_FIELD_COUNT; ++i)

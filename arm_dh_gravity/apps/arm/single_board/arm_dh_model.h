@@ -1,5 +1,5 @@
-#ifndef ARM_DH_GRAVITY_H
-#define ARM_DH_GRAVITY_H
+#ifndef ARM_DH_MODEL_H
+#define ARM_DH_MODEL_H
 
 #include "arm_def.h"
 
@@ -9,7 +9,7 @@ typedef struct
     float urdf_q_rad[ARM_MOTOR_COUNT];      /**< 实际输入到 MDH 表的七轴 URDF 角度。 */
     float urdf_torque_nm[ARM_MOTOR_COUNT];  /**< 与 URDF 关节角共轭的保持力矩。 */
     float motor_torque_nm[ARM_MOTOR_COUNT]; /**< 按虚功转换后的电机驱动坐标保持力矩。 */
-} Arm_Dh_Gravity_Result_t;
+} Arm_Dh_Model_Result_t;
 
 /**
  * @brief 由本机软件零点关节角计算七轴静态重力补偿。
@@ -18,6 +18,6 @@ typedef struct
  * @return uint8_t 参数及结果有限、配置有效返回 1，否则返回 0。
  * @note 无驱动、通信或使能副作用；调用者在失败时必须失能，不能使用部分结果。
  */
-uint8_t arm_dh_gravity_calculate(const float joint_q_rad[ARM_MOTOR_COUNT], Arm_Dh_Gravity_Result_t *result);
+uint8_t arm_dh_model_calculate(const float joint_q_rad[ARM_MOTOR_COUNT], Arm_Dh_Model_Result_t *result);
 
-#endif /* ARM_DH_GRAVITY_H */
+#endif /* ARM_DH_MODEL_H */

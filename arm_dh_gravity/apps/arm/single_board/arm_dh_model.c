@@ -1,4 +1,4 @@
-#include "arm_dh_gravity.h"
+#include "arm_dh_model.h"
 #include "arm_dh_params.h"
 
 #include <math.h>
@@ -127,7 +127,7 @@ static void arm_dh_add_body(size_t last_joint, float mass_kg, const float com_m[
  * @brief 沿 Craig MDH 链变换各质心并计算七轴保持力矩。
  * @note 每次调用只用一个传入的关节角数组；不访问电机或发送坐标。
  */
-uint8_t arm_dh_gravity_calculate(const float joint_q_rad[ARM_MOTOR_COUNT], Arm_Dh_Gravity_Result_t *result)
+uint8_t arm_dh_model_calculate(const float joint_q_rad[ARM_MOTOR_COUNT], Arm_Dh_Model_Result_t *result)
 {
     if (result == NULL) return 0U;
     memset(result, 0, sizeof(*result));

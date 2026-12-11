@@ -1,7 +1,7 @@
-#include "arm_gravity.h"
+#include "arm_gravity_controller.h"
 
 #include "arm_def.h"
-#include "arm_dh_gravity.h"
+#include "arm_dh_model.h"
 #include "arm_dh_params.h"
 #include "arm_motor.h"
 #include "arm_remote.h"
@@ -121,7 +121,7 @@ static void arm_damping_calculate(float torque_nm[ARM_MOTOR_COUNT])
  * @note 调用关系：仅由 arm_gravity_update() 在安全条件全部通过后调用，每 tick 最多一次。
  * @note 安全说明：本函数只计算，不访问电机驱动、不改变使能状态。
  */
-static uint8_t arm_gravity_calculate(Arm_Dh_Gravity_Result_t *result)
+static uint8_t arm_gravity_calculate(Arm_Dh_Model_Result_t *result)
 {
     const volatile Arm_Feedback_Snapshot_t *feedback = arm_motor_feedback_get();
     float                                   joint_q_rad[ARM_MOTOR_COUNT];
@@ -130,7 +130,7 @@ static uint8_t arm_gravity_calculate(Arm_Dh_Gravity_Result_t *result)
         joint_q_rad[i] = feedback->joint[i].joint_angle_rad;
         if (!isfinite(feedback->joint[i].speed_rad_s)) return 0U;
     }
-    return arm_dh_gravity_calculate(joint_q_rad, result);
+    return arm_dh_model_calculate(joint_q_rad, result);
 }
 
 /**
@@ -188,7 +188,7 @@ void arm_gravity_update(void)
         return;
     }
 
-    Arm_Dh_Gravity_Result_t gravity = {0};
+    Arm_Dh_Model_Result_t gravity = {0};
     if (!isfinite(ARM_DH_GRAVITY_SCALE) || ARM_DH_GRAVITY_SCALE < 0.0f || ARM_DH_GRAVITY_SCALE > 1.0f || !isfinite(ARM_J6_GRAVITY_OUTPUT_SCALE) ||
         ARM_J6_GRAVITY_OUTPUT_SCALE < 0.0f || ARM_J6_GRAVITY_OUTPUT_SCALE > 1.0f || !isfinite(ARM_TEMP_OUTPUT_TORQUE_LIMIT_NM) ||
         ARM_TEMP_OUTPUT_TORQUE_LIMIT_NM <= 0.0f || arm_gravity_calculate(&gravity) == 0U)

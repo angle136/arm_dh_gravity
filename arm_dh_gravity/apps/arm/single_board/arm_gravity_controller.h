@@ -1,5 +1,5 @@
-#ifndef _ARM_GRAVITY_H_
-#define _ARM_GRAVITY_H_
+#ifndef _ARM_GRAVITY_CONTROLLER_H_
+#define _ARM_GRAVITY_CONTROLLER_H_
 
 #include "arm_def.h"
 #include <stdint.h>
@@ -63,4 +63,4 @@ void arm_gravity_update(void);
  */
 uint8_t arm_gravity_output_active(void);
 
-#endif /* _ARM_GRAVITY_H_ */
+#endif /* _ARM_GRAVITY_CONTROLLER_H_ */

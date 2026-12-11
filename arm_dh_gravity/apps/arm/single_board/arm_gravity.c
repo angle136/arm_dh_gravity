@@ -189,7 +189,8 @@ void arm_gravity_update(void)
     }
 
     Arm_Dh_Gravity_Result_t gravity = {0};
-    if (!isfinite(ARM_DH_GRAVITY_SCALE) || ARM_DH_GRAVITY_SCALE < 0.0f || ARM_DH_GRAVITY_SCALE > 1.0f || !isfinite(ARM_TEMP_OUTPUT_TORQUE_LIMIT_NM) ||
+    if (!isfinite(ARM_DH_GRAVITY_SCALE) || ARM_DH_GRAVITY_SCALE < 0.0f || ARM_DH_GRAVITY_SCALE > 1.0f || !isfinite(ARM_J6_GRAVITY_OUTPUT_SCALE) ||
+        ARM_J6_GRAVITY_OUTPUT_SCALE < 0.0f || ARM_J6_GRAVITY_OUTPUT_SCALE > 1.0f || !isfinite(ARM_TEMP_OUTPUT_TORQUE_LIMIT_NM) ||
         ARM_TEMP_OUTPUT_TORQUE_LIMIT_NM <= 0.0f || arm_gravity_calculate(&gravity) == 0U)
     {
         g_arm_gravity_debug.output_active = 0U;
@@ -205,7 +206,7 @@ void arm_gravity_update(void)
         (ARM_J3_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_DH_GRAVITY_SCALE * gravity.motor_torque_nm[ARM_JOINT_J3] : 0.0f,
         (ARM_J4_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_DH_GRAVITY_SCALE * gravity.motor_torque_nm[ARM_JOINT_J4] : 0.0f,
         (ARM_J5_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_DH_GRAVITY_SCALE * gravity.motor_torque_nm[ARM_JOINT_J5] : 0.0f,
-        (ARM_J6_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_DH_GRAVITY_SCALE * gravity.motor_torque_nm[ARM_JOINT_J6] : 0.0f,
+        (ARM_J6_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_DH_GRAVITY_SCALE * ARM_J6_GRAVITY_OUTPUT_SCALE * gravity.motor_torque_nm[ARM_JOINT_J6] : 0.0f,
         (ARM_J7_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_DH_GRAVITY_SCALE * gravity.motor_torque_nm[ARM_JOINT_J7] : 0.0f,
     };
     float damping_torque_nm[ARM_MOTOR_COUNT] = {0};

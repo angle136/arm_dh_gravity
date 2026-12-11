@@ -80,7 +80,12 @@ J5/J7（第一组）以及 J3/J5/J7（第二组）受到原有发送钳位影响
 当前 DH 工程已经接入初版 MDH/URDF 静态重力模型；本文件中的质量和质心是 CAD 初值，
 不包含完整真实电机、打印件和装配误差，必须通过静态力矩数据继续辨识。
 旧几何工程未修改。保留遥控安全门、七轴反馈保护和 7 Nm 输出硬限幅；软件角度限位总开关当前仍为 0。
-J2~J5 默认输出 DH 重力项，J1/J6/J7 只计算并提供 Ozone 观察量，仍沿用原有零力矩/阻尼策略。
+J2~J6 默认输出 DH 重力项，J1/J7 只计算并提供 Ozone 观察量，仍沿用原有零力矩/阻尼策略。
+J6 独立减小输出使用 `arm_def.h` 的 `ARM_J6_GRAVITY_OUTPUT_SCALE`，取值 [0,1]，默认 1；
+最终还会乘 `arm_dh_params.h` 的 `ARM_DH_GRAVITY_SCALE`。J6 阻尼另行计算，不受重力比例控制。
+J6 理论重力来自 J6/J7 刚体及额外负载，质量/质心宏在 `arm_dh_params.h`，改变它们也会影响上游轴。
+Ozone 查看 `g_arm_gravity_debug.gravity_motor_torque_nm[5]` 为未缩放理论值，
+`g_arm_gravity_debug.command_torque_nm[5]` 为叠加阻尼和限幅后的 APP 命令。
 没有烧录、提交或推送。
 
 头文件 ARM GCC 独立语法检查通过；已运行改动区域 clang-format 和 git diff --check。

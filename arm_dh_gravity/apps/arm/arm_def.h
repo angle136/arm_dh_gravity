@@ -85,16 +85,19 @@ typedef enum
 #define ARM_TEMP_OUTPUT_TORQUE_LIMIT_NM       7.0f
 
 /* DH 质量、质心、几何、模型方向和缩放统一见 arm_dh_params.h；旧几何公式参数已移除。 */
-/* 初版保持原有输出范围；J1/J6/J7 的理论力矩先只观察，确认参数后可逐轴打开。 */
+/* 初版保持原有输出范围；J1/J7 的理论力矩先只观察，确认参数后可逐轴打开。 */
 #define ARM_J1_GRAVITY_OUTPUT_ENABLE          0U
 #define ARM_J2_GRAVITY_OUTPUT_ENABLE          1U
 #define ARM_J3_GRAVITY_OUTPUT_ENABLE          1U
 #define ARM_J4_GRAVITY_OUTPUT_ENABLE          1U
 #define ARM_J5_GRAVITY_OUTPUT_ENABLE          1U
-#define ARM_J6_GRAVITY_OUTPUT_ENABLE          0U
+#define ARM_J6_GRAVITY_OUTPUT_ENABLE          1U
 #define ARM_J7_GRAVITY_OUTPUT_ENABLE          0U
 
-/* J1/J6/J7 不参与重力补偿；基础使能用于解除失能状态下的电磁阻尼。 */
+/* J6 理论重力输出的独立调试缩放，最终还会乘 ARM_DH_GRAVITY_SCALE。取值 [0,1]。 */
+#define ARM_J6_GRAVITY_OUTPUT_SCALE           1.0f
+
+/* J1/J7 不参与重力补偿；J6 已开启理论重力项；基础使能用于解除失能状态下的电磁阻尼。 */
 #define ARM_J1_ZERO_TORQUE_ENABLE             1U
 #define ARM_J6_ZERO_TORQUE_ENABLE             1U
 #define ARM_J7_ZERO_TORQUE_ENABLE             1U

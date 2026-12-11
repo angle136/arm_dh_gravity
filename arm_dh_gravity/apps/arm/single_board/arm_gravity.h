@@ -46,7 +46,7 @@ void arm_gravity_init(void);
  * @retval 无。
  *
  * @note 调用关系：由 arm_control_task() 每个 ThreadX tick 调用；先检查 CH7 安全门，再检查
- *       J1~J7 反馈，全部通过后才计算并提交 J2~J5 重力补偿及 J1~J7 阻尼力矩。
+ *       J1~J7 反馈，全部通过后才计算并提交 J2~J6 重力补偿及 J1~J7 阻尼力矩。
  * @note 安全说明：遥控器离线、CH7 非 1807 或任一反馈异常都会清零并失能 J1~J7。
  */
 void arm_gravity_update(void);

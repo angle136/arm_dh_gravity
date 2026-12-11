@@ -74,7 +74,13 @@
 #define ARM_DH_J5_COM_Y_M           -0.000076821224f
 #define ARM_DH_J5_COM_Z_M           -0.021011518079f
 
-/* J6 / link_007：COM 为本节 DH 坐标系坐标。 */
+/*
+ * J6 / link_007：COM 为本节旋转后 DH frame 中的质心，单位 m。
+ * J6 保持力矩同时包含本节、J7/link_008 和额外负载的作用，不能只调 J6 质量。
+ * 本节与 J7 轴向安装偏置会在递推中自动参与；不要改方向或零点来调补偿大小。
+ * 仅降低 J6 实际输出可用 arm_def.h 的 ARM_J6_GRAVITY_OUTPUT_SCALE；
+ * 改 MASS/COM 会同时改变所有上游关节的理论重力矩。参数仍为 CAD 初值。
+ */
 #define ARM_DH_J6_ALPHA_RAD         3.141592612f
 #define ARM_DH_J6_A_M               0.0935000003f
 #define ARM_DH_J6_THETA_ZERO_RAD    1.6782081752f

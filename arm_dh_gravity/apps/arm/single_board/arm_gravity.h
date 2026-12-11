@@ -7,15 +7,20 @@
 /** 重力补偿控制周期的可观测状态，仅供 Ozone 和上层只读查询。 */
 typedef struct
 {
-    uint8_t remote_enable;                        /**< CH7 安全门状态。 */
-    uint8_t feedback_ready;                       /**< J1~J7 反馈全部有效标志。 */
-    uint8_t output_active;                        /**< 本周期已允许输出标志。 */
-    float   tau2_cmd_nm;                          /**< J2 最终命令力矩，单位 N·m。 */
-    float   tau3_cmd_nm;                          /**< J3 最终命令力矩，单位 N·m。 */
-    float   tau4_cmd_nm;                          /**< J4 最终命令力矩，单位 N·m。 */
-    float   tau5_cmd_nm;                          /**< J5 最终命令力矩，单位 N·m。 */
-    float   damping_speed_rad_s[ARM_MOTOR_COUNT]; /**< J1~J7 滤波后的驱动层速度。 */
-    float   damping_torque_nm[ARM_MOTOR_COUNT];   /**< J1~J7 阻尼命令力矩。 */
+    uint8_t remote_enable;                            /**< CH7 安全门状态。 */
+    uint8_t feedback_ready;                           /**< J1~J7 反馈全部有效标志。 */
+    uint8_t output_active;                            /**< 本周期已允许输出标志。 */
+    uint8_t model_valid;                              /**< DH 输入、配置和计算结果均有效。 */
+    float   tau2_cmd_nm;                              /**< J2 最终命令力矩，单位 N·m。 */
+    float   tau3_cmd_nm;                              /**< J3 最终命令力矩，单位 N·m。 */
+    float   tau4_cmd_nm;                              /**< J4 最终命令力矩，单位 N·m。 */
+    float   tau5_cmd_nm;                              /**< J5 最终命令力矩，单位 N·m。 */
+    float   damping_speed_rad_s[ARM_MOTOR_COUNT];     /**< J1~J7 滤波后的驱动层速度。 */
+    float   damping_torque_nm[ARM_MOTOR_COUNT];       /**< J1~J7 阻尼命令力矩。 */
+    float   urdf_q_rad[ARM_MOTOR_COUNT];              /**< 实际 MDH 输入角；不是发送角。 */
+    float   urdf_torque_nm[ARM_MOTOR_COUNT];          /**< 七轴 URDF 理论保持力矩。 */
+    float   gravity_motor_torque_nm[ARM_MOTOR_COUNT]; /**< 七轴驱动坐标理论重力矩，不含输出开关、缩放或阻尼。 */
+    float   command_torque_nm[ARM_MOTOR_COUNT];       /**< 应用输出开关、缩放、阻尼及 APP 硬限幅后的七轴命令。 */
 } Arm_Gravity_Debug_t;
 
 /** Ozone 观察用的重力补偿、阻尼和最终命令快照；跨模块状态判断使用查询接口。 */

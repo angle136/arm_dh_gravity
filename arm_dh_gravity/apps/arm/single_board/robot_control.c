@@ -30,7 +30,8 @@ static TX_THREAD                  g_arm_control_thread;
 static TX_THREAD                  g_arm_link_thread;
 static TX_MUTEX                   g_arm_link_payload_mutex;
 APPS_STACK_SECTION static uint8_t g_arm_status_stack[1536];
-APPS_STACK_SECTION static uint8_t g_arm_control_stack[1024];
+/* DH 逐节旋转和七轴力矩数组需要额外栈空间，避免侵占线程栈保护区。 */
+APPS_STACK_SECTION static uint8_t g_arm_control_stack[2048];
 APPS_STACK_SECTION static uint8_t g_arm_link_stack[1024];
 BUFFER_SECTION static uint8_t     g_arm_link_payload[BOARD_LINK_PAYLOAD_MAX];
 BUFFER_SECTION static uint8_t     g_arm_link_tx_payload[BOARD_LINK_PAYLOAD_MAX];

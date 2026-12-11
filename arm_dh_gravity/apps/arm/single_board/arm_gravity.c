@@ -1,24 +1,13 @@
 #include "arm_gravity.h"
 
 #include "arm_def.h"
+#include "arm_dh_gravity.h"
+#include "arm_dh_params.h"
 #include "arm_motor.h"
 #include "arm_remote.h"
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
-
-/** 一次重力模型计算的输入角和原始模型力矩。 */
-typedef struct
-{
-    float q2;      /**< J2 重力模型角，单位 rad。 */
-    float q3;      /**< J3 重力模型角，单位 rad。 */
-    float q4;      /**< J4 重力模型角，单位 rad。 */
-    float q5;      /**< J5 重力模型角，单位 rad。 */
-    float tau2_nm; /**< J2 未应用输出比例和方向的模型力矩，单位 N·m。 */
-    float tau3_nm; /**< J3 未应用输出比例和方向的模型力矩，单位 N·m。 */
-    float tau4_nm; /**< J4 未应用输出比例和方向的模型力矩，单位 N·m。 */
-    float tau5_nm; /**< J5 未应用输出比例和方向的模型力矩，单位 N·m。 */
-} Arm_Gravity_Result_t;
 
 /** 单关节粘滞阻尼配置。 */
 typedef struct
@@ -126,39 +115,22 @@ static void arm_damping_calculate(float torque_nm[ARM_MOTOR_COUNT])
 }
 
 /**
- * @brief 使用同一反馈快照计算 J2~J5 重力补偿力矩。
- * @param result 输出，保存模型角和未应用比例/符号的模型力矩。
- * @retval 无。
+ * @brief 使用同一反馈快照计算七轴 DH 重力保持力矩。
+ * @param result 输出，保存 URDF 角和两种坐标系的理论力矩。
+ * @return uint8_t 计算有效返回 1，非法参数或结果返回 0。
  * @note 调用关系：仅由 arm_gravity_update() 在安全条件全部通过后调用，每 tick 最多一次。
  * @note 安全说明：本函数只计算，不访问电机驱动、不改变使能状态。
  */
-static void arm_gravity_calculate(Arm_Gravity_Result_t *result)
+static uint8_t arm_gravity_calculate(Arm_Dh_Gravity_Result_t *result)
 {
-    if (result == NULL) return;
-
     const volatile Arm_Feedback_Snapshot_t *feedback = arm_motor_feedback_get();
-    result->q2                                       = feedback->joint[ARM_JOINT_J2].model_angle_rad;
-    result->q3                                       = feedback->joint[ARM_JOINT_J3].model_angle_rad;
-    result->q4                                       = feedback->joint[ARM_JOINT_J4].model_angle_rad;
-    result->q5                                       = ARM_J5_GRAVITY_AXIS_DIR * feedback->joint[ARM_JOINT_J5].model_angle_rad;
-
-    const float q23     = result->q2 + result->q3;
-    const float sin_q23 = sinf(q23);
-    const float cos_q23 = cosf(q23);
-    const float sin_q5  = sinf(result->q5);
-    const float cos_q5  = cosf(result->q5);
-    const float cos_q4  = cosf(result->q4);
-    /* J4 旋转腕部俯仰平面；q4=0 时两项都退化为旧模型的 sin(q2+q3+q5)。 */
-    const float wrist_to_j23 = sin_q23 * cos_q5 + cos_q23 * cos_q4 * sin_q5;
-    const float wrist_to_j5  = cos_q23 * sin_q5 + sin_q23 * cos_q4 * cos_q5;
-
-    result->tau2_nm = ARM_J2_BASE_MASS * ARM_J2_BASE_ARM_M * sinf(result->q2) +
-                      ARM_J2_LINK_MASS * (ARM_J2_LINK_BASE_ARM_M * sinf(result->q2) - ARM_J2_LINK_J3_ARM_M * sin_q23) +
-                      ARM_J2_DISTAL_MASS *
-                          (ARM_J2_DISTAL_BASE_ARM_M * sinf(result->q2) - ARM_J2_DISTAL_J3_ARM_M * sin_q23 - ARM_J2_DISTAL_WRIST_ARM_M * wrist_to_j23);
-    result->tau3_nm = ARM_J3_DISTAL_MASS * (ARM_J3_LINK_ARM_M * sin_q23 + ARM_J3_WRIST_ARM_M * wrist_to_j23) + ARM_J3_GRAVITY_COM * sin_q23;
-    result->tau4_nm = ARM_J4_GRAVITY_COUPLE_SCALE * ARM_J5_GRAVITY_COM * sin_q23 * sin_q5 * sinf(result->q4);
-    result->tau5_nm = ARM_J5_GRAVITY_COM * wrist_to_j5;
+    float                                   joint_q_rad[ARM_MOTOR_COUNT];
+    for (size_t i = 0U; i < ARM_MOTOR_COUNT; ++i)
+    {
+        joint_q_rad[i] = feedback->joint[i].joint_angle_rad;
+        if (!isfinite(feedback->joint[i].speed_rad_s)) return 0U;
+    }
+    return arm_dh_gravity_calculate(joint_q_rad, result);
 }
 
 /**
@@ -173,6 +145,11 @@ static void arm_gravity_clear_debug_torque(void)
     g_arm_gravity_debug.tau3_cmd_nm = 0.0f;
     g_arm_gravity_debug.tau4_cmd_nm = 0.0f;
     g_arm_gravity_debug.tau5_cmd_nm = 0.0f;
+    memset((void *)g_arm_gravity_debug.urdf_q_rad, 0, sizeof(g_arm_gravity_debug.urdf_q_rad));
+    memset((void *)g_arm_gravity_debug.urdf_torque_nm, 0, sizeof(g_arm_gravity_debug.urdf_torque_nm));
+    memset((void *)g_arm_gravity_debug.gravity_motor_torque_nm, 0, sizeof(g_arm_gravity_debug.gravity_motor_torque_nm));
+    memset((void *)g_arm_gravity_debug.command_torque_nm, 0, sizeof(g_arm_gravity_debug.command_torque_nm));
+    g_arm_gravity_debug.model_valid = 0U;
 }
 
 /**
@@ -211,36 +188,64 @@ void arm_gravity_update(void)
         return;
     }
 
-    Arm_Gravity_Result_t gravity = {0};
-    arm_gravity_calculate(&gravity);
+    Arm_Dh_Gravity_Result_t gravity = {0};
+    if (!isfinite(ARM_DH_GRAVITY_SCALE) || ARM_DH_GRAVITY_SCALE < 0.0f || ARM_DH_GRAVITY_SCALE > 1.0f || !isfinite(ARM_TEMP_OUTPUT_TORQUE_LIMIT_NM) ||
+        ARM_TEMP_OUTPUT_TORQUE_LIMIT_NM <= 0.0f || arm_gravity_calculate(&gravity) == 0U)
+    {
+        g_arm_gravity_debug.output_active = 0U;
+        arm_gravity_clear_debug_torque();
+        arm_damping_reset();
+        arm_motor_stop_all();
+        return;
+    }
 
     float torque_nm[ARM_MOTOR_COUNT] = {
-        0.0f,
-        (ARM_J2_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_J2_GRAVITY_OUTPUT_SIGN * ARM_J2_GRAVITY_TEST_SCALE * gravity.tau2_nm : 0.0f,
-        (ARM_J3_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_J3_GRAVITY_OUTPUT_SIGN * ARM_J3_GRAVITY_TEST_SCALE * gravity.tau3_nm : 0.0f,
-        (ARM_J4_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_J4_GRAVITY_OUTPUT_SIGN * ARM_J4_GRAVITY_TEST_SCALE * gravity.tau4_nm : 0.0f,
-        (ARM_J5_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_J5_GRAVITY_OUTPUT_SIGN * ARM_J5_GRAVITY_TEST_SCALE * gravity.tau5_nm : 0.0f,
-        0.0f,
-        0.0f,
+        (ARM_J1_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_DH_GRAVITY_SCALE * gravity.motor_torque_nm[ARM_JOINT_J1] : 0.0f,
+        (ARM_J2_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_DH_GRAVITY_SCALE * gravity.motor_torque_nm[ARM_JOINT_J2] : 0.0f,
+        (ARM_J3_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_DH_GRAVITY_SCALE * gravity.motor_torque_nm[ARM_JOINT_J3] : 0.0f,
+        (ARM_J4_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_DH_GRAVITY_SCALE * gravity.motor_torque_nm[ARM_JOINT_J4] : 0.0f,
+        (ARM_J5_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_DH_GRAVITY_SCALE * gravity.motor_torque_nm[ARM_JOINT_J5] : 0.0f,
+        (ARM_J6_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_DH_GRAVITY_SCALE * gravity.motor_torque_nm[ARM_JOINT_J6] : 0.0f,
+        (ARM_J7_GRAVITY_OUTPUT_ENABLE != 0U) ? ARM_DH_GRAVITY_SCALE * gravity.motor_torque_nm[ARM_JOINT_J7] : 0.0f,
     };
     float damping_torque_nm[ARM_MOTOR_COUNT] = {0};
     arm_damping_calculate(damping_torque_nm);
-    for (size_t i = 0U; i < ARM_MOTOR_COUNT; ++i) torque_nm[i] += damping_torque_nm[i];
+    for (size_t i = 0U; i < ARM_MOTOR_COUNT; ++i)
+    {
+        torque_nm[i] += damping_torque_nm[i];
+        if (!isfinite(torque_nm[i]))
+        {
+            g_arm_gravity_debug.output_active = 0U;
+            arm_gravity_clear_debug_torque();
+            arm_damping_reset();
+            arm_motor_stop_all();
+            return;
+        }
+        torque_nm[i] = arm_damping_limit_torque(torque_nm[i], ARM_TEMP_OUTPUT_TORQUE_LIMIT_NM);
+    }
 
     const uint8_t enable[ARM_MOTOR_COUNT] = {
-        (ARM_J1_ZERO_TORQUE_ENABLE != 0U) || (ARM_DAMPING_ENABLE != 0U && ARM_J1_DAMPING_ENABLE != 0U),
+        (ARM_J1_GRAVITY_OUTPUT_ENABLE != 0U) || (ARM_J1_ZERO_TORQUE_ENABLE != 0U) || (ARM_DAMPING_ENABLE != 0U && ARM_J1_DAMPING_ENABLE != 0U),
         (ARM_J2_GRAVITY_OUTPUT_ENABLE != 0U) || (ARM_DAMPING_ENABLE != 0U && ARM_J2_DAMPING_ENABLE != 0U),
         (ARM_J3_GRAVITY_OUTPUT_ENABLE != 0U) || (ARM_DAMPING_ENABLE != 0U && ARM_J3_DAMPING_ENABLE != 0U),
         (ARM_J4_GRAVITY_OUTPUT_ENABLE != 0U) || (ARM_DAMPING_ENABLE != 0U && ARM_J4_DAMPING_ENABLE != 0U),
         (ARM_J5_GRAVITY_OUTPUT_ENABLE != 0U) || (ARM_DAMPING_ENABLE != 0U && ARM_J5_DAMPING_ENABLE != 0U),
-        (ARM_J6_ZERO_TORQUE_ENABLE != 0U) || (ARM_DAMPING_ENABLE != 0U && ARM_J6_DAMPING_ENABLE != 0U),
-        (ARM_J7_ZERO_TORQUE_ENABLE != 0U) || (ARM_DAMPING_ENABLE != 0U && ARM_J7_DAMPING_ENABLE != 0U),
+        (ARM_J6_GRAVITY_OUTPUT_ENABLE != 0U) || (ARM_J6_ZERO_TORQUE_ENABLE != 0U) || (ARM_DAMPING_ENABLE != 0U && ARM_J6_DAMPING_ENABLE != 0U),
+        (ARM_J7_GRAVITY_OUTPUT_ENABLE != 0U) || (ARM_J7_ZERO_TORQUE_ENABLE != 0U) || (ARM_DAMPING_ENABLE != 0U && ARM_J7_DAMPING_ENABLE != 0U),
     };
 
     g_arm_gravity_debug.tau2_cmd_nm = torque_nm[ARM_JOINT_J2];
     g_arm_gravity_debug.tau3_cmd_nm = torque_nm[ARM_JOINT_J3];
     g_arm_gravity_debug.tau4_cmd_nm = torque_nm[ARM_JOINT_J4];
     g_arm_gravity_debug.tau5_cmd_nm = torque_nm[ARM_JOINT_J5];
+    for (size_t i = 0U; i < ARM_MOTOR_COUNT; ++i)
+    {
+        g_arm_gravity_debug.urdf_q_rad[i]              = gravity.urdf_q_rad[i];
+        g_arm_gravity_debug.urdf_torque_nm[i]          = gravity.urdf_torque_nm[i];
+        g_arm_gravity_debug.gravity_motor_torque_nm[i] = gravity.motor_torque_nm[i];
+        g_arm_gravity_debug.command_torque_nm[i]       = (enable[i] != 0U) ? torque_nm[i] : 0.0f;
+    }
+    g_arm_gravity_debug.model_valid = 1U;
 
     arm_motor_apply_outputs(torque_nm, enable);
     g_arm_gravity_debug.output_active = 1U;

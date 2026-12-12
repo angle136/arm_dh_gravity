@@ -2,6 +2,7 @@
 
 ## Build
 
+- Do not configure or build this repository unless the user explicitly requests a build in the current turn. This is intentional because firmware builds can be long-running and are not required for routine source edits.
 - This repository has no root CMake project; configure from a board source directory (`board/dji_c`, `board/damiao_h7`, or `board/f103_c8`) and use the ARM bare-metal GCC toolchain.
 - Required host tools are `cmake`, `ninja`, and `arm-none-eabi-gcc`; `ccache` is used automatically when installed. `cppcheck` is required only when explicitly configured with `-DMAS_REQUIRE_CPPCHECK=ON`.
 - A focused build is:
@@ -29,7 +30,7 @@
 - Do not make incidental changes outside the application layer, including `modules` or `board/bsp`. If an out-of-APP change is necessary, explain the reason and affected behavior before editing it.
 - Preserve existing worktree changes. Do not overwrite or revert changes whose origin is unknown.
 - After modifying C or C++ files, run the repository's `clang-format` and `git diff --check`.
-- After any code change, build the `dji_c / arm / single / Debug` target.
+- Do not build after code changes unless the user explicitly requests it; the explicit-build rule above overrides the generic workflow.
 - Do not flash firmware unless the user explicitly requests it.
 - Do not commit or push unless the user explicitly requests it.
 - Before committing, inspect the actual diff, current branch, and remotes, and exclude unrelated files from the commit.

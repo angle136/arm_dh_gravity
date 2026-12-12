@@ -84,6 +84,9 @@ typedef enum
  */
 #define ARM_TEMP_OUTPUT_TORQUE_LIMIT_NM       7.0f
 
+/* 重力补偿安全停机诊断日志；设为 0 可在编译期关闭诊断输出，不改变安全行为。 */
+#define ARM_GRAVITY_DIAGNOSTIC_LOG_ENABLE     1U
+
 /* DH 质量、质心、几何、模型方向和缩放统一见 arm_dh_params.h；旧几何公式参数已移除。 */
 /* 初版保持原有输出范围；J1/J7 的理论力矩先只观察，确认参数后可逐轴打开。 */
 #define ARM_J1_GRAVITY_OUTPUT_ENABLE          0U

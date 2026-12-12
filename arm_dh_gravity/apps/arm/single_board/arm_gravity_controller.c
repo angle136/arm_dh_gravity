@@ -9,6 +9,10 @@
 #include <stddef.h>
 #include <string.h>
 
+#define LOG_TAG "arm_gravity"
+#define LOG_LVL LOG_LVL_INFO
+#include "ulog_def.h"
+
 /** 单关节粘滞阻尼配置。 */
 typedef struct
 {
@@ -31,7 +35,81 @@ static const Arm_Damping_Config_t g_arm_damping_config[ARM_MOTOR_COUNT] = {
 static float   g_arm_damping_speed_rad_s[ARM_MOTOR_COUNT];
 static uint8_t g_arm_damping_filter_initialized;
 
-volatile Arm_Gravity_Debug_t g_arm_gravity_debug;
+volatile Arm_Gravity_Debug_t     g_arm_gravity_debug;
+static Arm_Gravity_Stop_Reason_t g_last_reported_stop_reason;
+static uint8_t                   g_stop_report_active;
+
+static void arm_damping_reset(void);
+static void arm_gravity_clear_debug_torque(void);
+
+#if (ARM_GRAVITY_DIAGNOSTIC_LOG_ENABLE != 0U)
+/** 将停机原因转换为稳定的日志文本。 */
+static const char *arm_gravity_stop_reason_name(Arm_Gravity_Stop_Reason_t reason)
+{
+    switch (reason)
+    {
+    case ARM_GRAVITY_STOP_REMOTE_OFFLINE:
+        return "REMOTE_OFFLINE";
+    case ARM_GRAVITY_STOP_REMOTE_SWITCH_OFF:
+        return "REMOTE_SWITCH_OFF";
+    case ARM_GRAVITY_STOP_FEEDBACK_NOT_READY:
+        return "FEEDBACK_NOT_READY";
+    case ARM_GRAVITY_STOP_MODEL_INVALID:
+        return "MODEL_INVALID";
+    case ARM_GRAVITY_STOP_NONFINITE_TORQUE:
+        return "NONFINITE_TORQUE";
+    default:
+        return "NONE";
+    }
+}
+#endif
+
+/** 仅在停机原因边沿打印诊断，避免每个 1 ms 控制周期重复刷屏。 */
+static void arm_gravity_report_stop(Arm_Gravity_Stop_Reason_t reason)
+{
+    if (reason == ARM_GRAVITY_STOP_NONE) return;
+
+    g_arm_gravity_debug.stop_reason = (uint8_t)reason;
+    if (g_stop_report_active != 0U && g_last_reported_stop_reason == reason) return;
+
+    g_arm_gravity_debug.stop_event_count++;
+    g_last_reported_stop_reason = reason;
+    g_stop_report_active        = 1U;
+#if (ARM_GRAVITY_DIAGNOSTIC_LOG_ENABLE != 0U)
+    LOG_W("gravity stop reason=%s remote=%u ch7=%d feedback_ready=%u model_valid=%u", arm_gravity_stop_reason_name(reason),
+          (unsigned)g_arm_remote_debug.online, (int)g_arm_remote_debug.ch7_raw, (unsigned)g_arm_gravity_debug.feedback_ready,
+          (unsigned)g_arm_gravity_debug.model_valid);
+
+    const volatile Arm_Feedback_Snapshot_t *feedback = arm_motor_feedback_get();
+    for (size_t i = 0U; i < ARM_MOTOR_COUNT; ++i)
+    {
+        LOG_W("gravity feedback J%u online=%u valid=%u err=%u", (unsigned)(i + 1U), (unsigned)feedback->joint[i].online,
+              (unsigned)feedback->joint[i].valid, (unsigned)feedback->joint[i].error_code);
+    }
+#endif
+}
+
+/** 记录一次安全恢复；下次同原因停机仍会重新报告。 */
+static void arm_gravity_report_recovery(void)
+{
+    if (g_stop_report_active == 0U) return;
+#if (ARM_GRAVITY_DIAGNOSTIC_LOG_ENABLE != 0U)
+    LOG_I("gravity output resumed after %s", arm_gravity_stop_reason_name(g_last_reported_stop_reason));
+#endif
+    g_last_reported_stop_reason     = ARM_GRAVITY_STOP_NONE;
+    g_stop_report_active            = 0U;
+    g_arm_gravity_debug.stop_reason = ARM_GRAVITY_STOP_NONE;
+}
+
+/** 执行统一的安全停机动作，并保存可观测的停机原因。 */
+static void arm_gravity_stop(Arm_Gravity_Stop_Reason_t reason)
+{
+    g_arm_gravity_debug.output_active = 0U;
+    arm_gravity_clear_debug_torque();
+    arm_damping_reset();
+    arm_gravity_report_stop(reason);
+    arm_motor_stop_all();
+}
 
 /**
  * @brief 对角速度应用连续死区，保留死区外的超出量。
@@ -161,6 +239,8 @@ static void arm_gravity_clear_debug_torque(void)
 void arm_gravity_init(void)
 {
     memset((void *)&g_arm_gravity_debug, 0, sizeof(g_arm_gravity_debug));
+    g_last_reported_stop_reason = ARM_GRAVITY_STOP_NONE;
+    g_stop_report_active        = 0U;
     arm_damping_reset();
     arm_motor_stop_all();
 }
@@ -177,14 +257,16 @@ void arm_gravity_update(void)
     uint8_t feedback_ready = arm_motor_all_feedback_ready();
 
     g_arm_gravity_debug.remote_enable  = remote_enable;
+    g_arm_gravity_debug.remote_online  = g_arm_remote_debug.online;
+    g_arm_gravity_debug.remote_ch7_raw = g_arm_remote_debug.ch7_raw;
     g_arm_gravity_debug.feedback_ready = feedback_ready;
 
     if (remote_enable == 0U || feedback_ready == 0U)
     {
-        g_arm_gravity_debug.output_active = 0U;
-        arm_gravity_clear_debug_torque();
-        arm_damping_reset();
-        arm_motor_stop_all();
+        Arm_Gravity_Stop_Reason_t reason = (g_arm_remote_debug.online == 0U) ? ARM_GRAVITY_STOP_REMOTE_OFFLINE
+                                           : (remote_enable == 0U)           ? ARM_GRAVITY_STOP_REMOTE_SWITCH_OFF
+                                                                             : ARM_GRAVITY_STOP_FEEDBACK_NOT_READY;
+        arm_gravity_stop(reason);
         return;
     }
 
@@ -193,10 +275,7 @@ void arm_gravity_update(void)
         ARM_J6_GRAVITY_OUTPUT_SCALE < 0.0f || ARM_J6_GRAVITY_OUTPUT_SCALE > 1.0f || !isfinite(ARM_TEMP_OUTPUT_TORQUE_LIMIT_NM) ||
         ARM_TEMP_OUTPUT_TORQUE_LIMIT_NM <= 0.0f || arm_gravity_calculate(&gravity) == 0U)
     {
-        g_arm_gravity_debug.output_active = 0U;
-        arm_gravity_clear_debug_torque();
-        arm_damping_reset();
-        arm_motor_stop_all();
+        arm_gravity_stop(ARM_GRAVITY_STOP_MODEL_INVALID);
         return;
     }
 
@@ -216,10 +295,7 @@ void arm_gravity_update(void)
         torque_nm[i] += damping_torque_nm[i];
         if (!isfinite(torque_nm[i]))
         {
-            g_arm_gravity_debug.output_active = 0U;
-            arm_gravity_clear_debug_torque();
-            arm_damping_reset();
-            arm_motor_stop_all();
+            arm_gravity_stop(ARM_GRAVITY_STOP_NONFINITE_TORQUE);
             return;
         }
         torque_nm[i] = arm_damping_limit_torque(torque_nm[i], ARM_TEMP_OUTPUT_TORQUE_LIMIT_NM);
@@ -250,6 +326,7 @@ void arm_gravity_update(void)
 
     arm_motor_apply_outputs(torque_nm, enable);
     g_arm_gravity_debug.output_active = 1U;
+    arm_gravity_report_recovery();
 }
 
 /**

@@ -321,6 +321,7 @@ void arm_motor_feedback_update(void)
         feedback->joint_speed_rad_s = joint_speed_rad_s;
         feedback->model_angle_rad   = arm_motor_model_angle(joint_index, joint_angle_rad);
         feedback->model_speed_rad_s = joint_speed_rad_s;
+        feedback->error_code        = (uint8_t)motor->measure.Error_Code;
         feedback->temperature_1     = (uint8_t)motor->measure.T_Mos;
         feedback->temperature_2     = (uint8_t)motor->measure.T_Rotor;
     }
@@ -349,6 +350,7 @@ void arm_motor_feedback_update(void)
         feedback->joint_speed_rad_s = joint_speed_rad_s;
         feedback->model_angle_rad   = arm_motor_model_angle(ARM_JOINT_J4, joint_angle_rad);
         feedback->model_speed_rad_s = joint_speed_rad_s;
+        feedback->error_code        = 0U;
         feedback->temperature_1     = g_j4_motor->measure.temperature;
         feedback->temperature_2     = 0U;
     }

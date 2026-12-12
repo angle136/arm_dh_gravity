@@ -24,6 +24,7 @@ typedef struct
     float    joint_speed_rad_s; /**< 机械关节坐标系角速度，单位 rad/s。 */
     float    model_angle_rad;   /**< 重力补偿模型角，单位 rad。 */
     float    model_speed_rad_s; /**< 重力补偿模型角速度，单位 rad/s。 */
+    uint8_t  error_code;        /**< 驱动器错误码；达妙取反馈错误码，GM6020 固定为 0。 */
     uint8_t  temperature_1;     /**< 达妙 MOS 温度或 GM6020 电机温度。 */
     uint8_t  temperature_2;     /**< 达妙转子温度；GM6020 当前填 0。 */
 } Arm_Motor_Feedback_t;

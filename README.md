@@ -7,77 +7,56 @@
 
 ```text
 .
-├─ arm_small_machine/       ThreadX 嵌入式固件
-└─ matlab_arm_visualizer/   MATLAB 串口可视化、URDF 和 meshes
+├─ arm_dh_gravity/          ThreadX 嵌入式固件
+└─ matlab_arm_visualizer/   MATLAB 实时跟踪、DH 表、URDF 和 meshes
 ```
 
-- [固件说明](arm_small_machine/README.md)
+- [固件说明](arm_dh_gravity/README.md)
 - [MATLAB 工具说明](matlab_arm_visualizer/README.md)
 
-MATLAB 模型资源来自独立仓库提交 `8bc9839 Bundle portable arm model assets`。运行仓库
-不包含约 138 MB 的 STEP 源档；程序不依赖该文件，需要归档时应使用 Git LFS 或 Release
-附件。
+MATLAB 可视化程序使用新的机械臂 URDF、DH 表和网格资源，模型路径根据程序所在目录解析。
 
 ## 固件构建
 
 依赖 CMake、Ninja 和 ARM GNU Toolchain。以下命令从总仓库根目录执行：
 
 ```bash
-cmake -S arm_small_machine/board/dji_c \
-  -B arm_small_machine/build/dji_c/Debug \
+cmake -S arm_dh_gravity/board/dji_c \
+  -B arm_dh_gravity/build/dji_c/Debug \
   --preset Debug -DROBOT=arm -DBOARD=single
-cmake --build arm_small_machine/build/dji_c/Debug -j
+cmake --build arm_dh_gravity/build/dji_c/Debug -j
 ```
 
-输出文件为 `arm_small_machine/build/dji_c/Debug/base.elf`。烧录和 Ozone 调试前必须先支撑
+输出文件为 `arm_dh_gravity/build/dji_c/Debug/base.elf`。烧录和 Ozone 调试前必须先支撑
 机械臂；下载、复位或调试器停核期间，单片机无法持续发送重力补偿力矩。
 
 ## MATLAB 快速验证
 
-安装 MATLAB、Robotics System Toolbox 和 Instrument Control Toolbox，然后在 MATLAB 中
-进入 `matlab_arm_visualizer`：
+安装 MATLAB、Robotics System Toolbox 和 Instrument Control Toolbox，然后运行
+`matlab_arm_visualizer/start_new_arm_interactive.bat` 进入 J-Link 实时跟踪与标定，或运行
+`matlab_arm_visualizer/start_new_arm_offline.bat` 离线查看 URDF。
 
-```matlab
-test_portable_package
-test_board_link_parser
-show_placeholder_arm
-```
-
-连接串口时：
-
-```matlab
-session = arm_serial_visualizer("COM15");
-```
-
-程序会根据自身位置寻找 `model/robot_dynamics.urdf` 和 `model/meshes`，仓库移动到其他
-盘符或电脑后无需修改路径。
+主程序会根据自身位置加载 `robot.urdf`、`meshes/` 和 DH 表；板间帧解析器也随目录提供，
+克隆到其他路径后无需修改脚本路径。详细操作见 [MATLAB 工具说明](matlab_arm_visualizer/README.md)。
 
 ## 板间串口协议
 
-当前固件通过 USART6（115200 baud，约 10 ms 一帧）发送固定 36 字节二进制帧：
+当前固件通过 USART6（115200 baud，约 10 ms 一帧）发送固定 40 字节二进制帧：
 
 ```text
-0xAA | LEN=32 | SEQ | J1..J7, TOOL（8 个 little-endian float32）| 0xFF
+0xAA | LEN=36 | SEQ | J1..J7, TOOL（8 个 little-endian float32）| STATUS（uint32）| 0xFF
 ```
 
-J1~J7 均为单位 `rad` 的绝对关节角，不是增量。发送坐标为：
+`STATUS` 使用位掩码：`bit0=保持当前姿态`，`bit1=完全跟随`。MATLAB 解析器同时兼容旧的
+`LEN=32`、36 字节无状态帧。
 
-```text
-J1 = r1 + 1.836
-J2 = r2 + 0.952
-J3 = r3 - 3.148
-J4 = total_angle4 - 1.01242732
-J5 = 0.040 - r5
-J6 = r6 - 1.04290104
-J7 = r7 - 0.066
-```
+J1~J7 均为单位 `rad` 的绝对关节角，不是增量。发送方向和发送偏置分别由固件
+`apps/arm/arm_def.h` 中的 `ARM_Jx_TX_DIR`、`ARM_Jx_TX_OFFSET_RAD` 定义；这些只影响板间帧，
+不改变内部关节角或重力补偿坐标。MATLAB 端直接用最新一帧覆盖显示值，不做增量累加。
 
-其中 J1/J2/J3/J5/J6/J7 使用 DM 单圈绝对角反馈，J4 使用 GM6020 软件累计多圈角。
-MATLAB 端直接用最新一帧覆盖显示值，不得再次执行 `deg2rad` 或做增量累加。
-
-第 8 个 float 是夹爪两状态命令：遥控器通道数组下标 4 为 `240` 时发送 `+1.0f`，
-为 `1807` 时发送 `-1.0f`；遥控器离线或值无效时也发送释放值 `-1.0f`。这两个发送值
-集中定义在固件 `apps/arm/arm_def.h`，接收端最终数值确定后可直接修改宏。
+第 8 个 float 是夹爪绝对位置目标（rad），初始值和上下限由 `ARM_GRIPPER_POSITION_*` 宏定义。
+遥控器数组下标 0 偏离中心超过死区时改变目标位置；越过上下限后会钳位。状态位由遥控器
+数组下标 6 控制：下档发送 `bit1=完全跟随`，上档、中档、离线或异常发送 `bit0=保持当前姿态`。
 
 ## 两部分的职责
 
